@@ -4,14 +4,39 @@ mcpchecker saves evaluation results to `mcpchecker-<eval-name>-out.json`. This f
 
 ## Top-Level Structure
 
-The output file is a JSON object with two top-level fields:
+The output file is a JSON object with these top-level fields:
 
 ```json
 {
   "summary": { ... },
-  "results": [ ... ]
+  "results": [ ... ],
+  "toolCoverage": [ ... ]
 }
 ```
+
+### Tool coverage
+
+`toolCoverage` summarizes calls across all task runs against the allowed tools
+in `summary.mcpServers[].tools`, discovered before tasks run. The field is
+omitted when no MCP servers are enabled. Calls to tools outside this
+snapshot appear in the task's `callHistory` and are excluded from coverage.
+
+```json
+{
+  "serverName": "kubernetes",
+  "discoveryOk": true,
+  "tools": [
+    {"name": "get_pods", "called": true, "successCount": 2, "failureCount": 1},
+    {"name": "delete_pod", "called": false, "successCount": 0, "failureCount": 0}
+  ]
+}
+```
+
+Failed calls count as attempts. Both request errors and MCP responses with
+`isError: true` are recorded with `success: false` in the call history. A
+failed discovery has `discoveryOk: false` and a `discoveryError`. A successful
+discovery with no allowed tools has `discoveryOk: true` and an empty `tools`
+array. Coverage measures attempts at the tool level.
 
 ### Summary
 

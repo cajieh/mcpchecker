@@ -488,6 +488,15 @@ func TestRecorderRecordToolCall(t *testing.T) {
 			expectedError:   "",
 			expectedTool:    "my-tool",
 		},
+		"tool error without a request error": {
+			serverName: "test-server",
+			request: &mcp.CallToolRequest{
+				Params: &mcp.CallToolParamsRaw{Name: "failing-tool"},
+			},
+			result:          &mcp.CallToolResult{IsError: true},
+			expectedSuccess: false,
+			expectedTool:    "failing-tool",
+		},
 		"failed call": {
 			serverName: "test-server",
 			request: &mcp.ServerRequest[*mcp.CallToolParamsRaw]{

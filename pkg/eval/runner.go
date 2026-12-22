@@ -287,10 +287,7 @@ func (r *evalRunner) RunWithProgress(ctx context.Context, taskPattern string, ca
 	}
 
 	// Build summary from resolved configuration
-	summary, err := r.buildSummary(ctx, agentSpec, mcpConfig, judge, taskConfigs)
-	if err != nil {
-		return nil, err
-	}
+	summary, discoveryErrors := r.buildSummary(ctx, agentSpec, mcpConfig, judge, taskConfigs)
 
 	r.progressCallback(ProgressEvent{
 		Type:    EventEvalStart,
@@ -320,8 +317,9 @@ func (r *evalRunner) RunWithProgress(ctx context.Context, taskPattern string, ca
 	})
 
 	return &EvalOutput{
-		Summary: summary,
-		Results: results,
+		Summary:      summary,
+		Results:      results,
+		ToolCoverage: aggregateToolCoverage(summary.MCPServers, discoveryErrors, results),
 	}, nil
 }
 
@@ -331,7 +329,7 @@ func (r *evalRunner) buildSummary(
 	mcpConfig *mcpclient.MCPConfig,
 	judge llmjudge.LLMJudge,
 	taskConfigs []taskConfig,
-) (*EvalSummary, error) {
+) (*EvalSummary, map[string]string) {
 	summary := &EvalSummary{
 		ParallelWorkers: r.parallelWorkers,
 		Runs:            r.runs,
@@ -378,6 +376,8 @@ func (r *evalRunner) buildSummary(
 		summary.Judge = judgeSummary
 	}
 
+	discoveryErrors := make(map[string]string)
+
 	// MCP servers (sorted by name for deterministic output)
 	if mcpConfig != nil {
 		mcpManager, _ := mcpclient.ManagerFromContext(ctx)
@@ -401,19 +401,25 @@ func (r *evalRunner) buildSummary(
 				URL:     sanitizeURL(server.URL),
 				Command: server.Command,
 			}
+			var c *mcpclient.Client
 			if mcpManager != nil {
-				if c, ok := mcpManager.Get(name); ok {
-					tools, err := c.GetAllowedTools(ctx)
-					if err != nil {
-						fmt.Fprintf(os.Stderr, "Warning: failed to discover allowed tools for MCP server %q while building summary: %v\n", name, err)
-					} else {
-						for _, tool := range tools {
-							serverSummary.Tools = append(serverSummary.Tools, ToolSummary{
-								Name:        tool.Name,
-								Description: tool.Description,
-								InputSchema: tool.InputSchema,
-							})
-						}
+				c, _ = mcpManager.Get(name)
+			}
+			if c == nil {
+				discoveryErrors[name] = "MCP client unavailable"
+			} else {
+				tools, err := c.GetAllowedTools(ctx)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "Warning: failed to discover allowed tools for MCP server %q while building summary: %v\n", name, err)
+					// Keep server and transport error details out of the saved output.
+					discoveryErrors[name] = "failed to discover allowed tools"
+				} else {
+					for _, tool := range tools {
+						serverSummary.Tools = append(serverSummary.Tools, ToolSummary{
+							Name:        tool.Name,
+							Description: tool.Description,
+							InputSchema: tool.InputSchema,
+						})
 					}
 				}
 			}
@@ -470,7 +476,7 @@ func (r *evalRunner) buildSummary(
 		summary.Timeout = timeout
 	}
 
-	return summary, nil
+	return summary, discoveryErrors
 }
 
 func (r *evalRunner) collectTaskConfigs(rx *regexp.Regexp) ([]taskConfig, error) {
